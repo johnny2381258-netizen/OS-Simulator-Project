@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Task 2 | Process Synchronization 模擬器</title>
+  <style>
+    :root {
+      --bg: #f8f6f2; --card: #fff; --text: #1f2937; --muted: #6b7280;
+      --border: #e5e2dc; --teal: #0d9488; --danger: #dc2626; --warn: #d97706;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif; background: var(--bg); color: var(--text); padding: 24px; }
+    .container { max-width: 1080px; margin: 0 auto; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    .back { text-decoration: none; color: var(--muted); font-weight: 600; font-size: 14px; }
+    h1 { font-size: 28px; margin-bottom: 6px; }
+    .desc { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+    .controls { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-bottom: 20px; }
+    button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: #fff; cursor: pointer; font-weight: 600; font-size: 13px; }
+    button:hover:not(:disabled) { background: #f3f4f6; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .mode-btn.active { background: #ccfbf1; border-color: var(--teal); color: #0f766e; }
+    .mode-btn.danger.active { background: #fee2e2; border-color: var(--danger); color: #b91c1c; }
+    .grid { display: grid; grid-template-columns: 1fr 280px 1fr; gap: 18px; margin-bottom: 20px; }
+    @media (max-width: 860px) { .grid { grid-template-columns: 1fr; } }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; }
+    .card h2 { font-size: 16px; margin-bottom: 12px; display: flex; justify-content: space-between; align-items: center; }
+    .reg-box { background: #faf9f6; border: 1px solid var(--border); border-radius: 10px; padding: 14px; text-align: center; margin-bottom: 14px; }
+    .reg-val { font-size: 32px; font-weight: 800; margin-top: 4px; }
+    .shared-val { font-size: 48px; font-weight: 900; color: var(--teal); }
+    .step-list { display: flex; flex-direction: column; gap: 8px; }
+    .step-btn { display: flex; justify-content: space-between; align-items: center; width: 100%; }
+    .step-btn.next { border-color: var(--teal); background: #f0fdfa; color: #0f766e; }
+    .lock-badge { display: inline-block; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; margin-top: 10px; }
+    .lock-free { background: #ecfdf5; color: #047857; }
+    .lock-held { background: #fef3c7; color: #b45309; }
+    .wait-q { margin-top: 12px; font-size: 13px; color: var(--muted); }
+    .log-box { max-height: 220px; overflow-y: auto; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; background: #1f2937; color: #f3f4f6; padding: 14px; border-radius: 10px; line-height: 1.7; }
+    .log-warn { color: #fca5a5; font-weight: 700; }
+    .log-ok { color: #6ee7b7; font-weight: 700; }
+    .status-banner { padding: 12px 16px; border-radius: 10px; font-weight: 700; font-size: 14px; margin-bottom: 16px; display: none; }
+    .banner-lost { background: #fee2e2; color: #991b1b; display: block; }
+    .banner-ok { background: #d1fae5; color: #065f46; display: block; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="topbar">
+    <a class="back" href="../index.html">← 返回首頁</a>
+    <span style="font-size:12px;color:var(--muted);font-weight:700;">TASK 02 · PROCESS SYNCHRONIZATION</span>
+  </div>
+  <h1>程序同步模擬器</h1>
+  <p class="desc">觀察兩個執行緒交錯執行 <code>counter++</code>（LOAD → ADD → STORE）如何引發 Lost Update，並比較啟用 Mutex 後的差異。</p>
+
+  <div class="controls">
+    <button class="mode-btn danger active" id="btnNoLock" onclick="setMode(false)">無鎖模式（No Lock）</button>
+    <button class="mode-btn" id="btnMutex" onclick="setMode(true)">Mutex 保護模式</button>
+    <button onclick="resetSim()">重置（counter = 0）</button>
+    <button onclick="demoLostUpdate()">▶ 自動演示 Lost Update (0 → 1)</button>
+    <button onclick="demoMutexSafe()">▶ 自動演示 Mutex 保護 (0 → 2)</button>
+  </div>
+
+  <div id="statusBanner" class="status-banner"></div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Thread A <span id="stateA" style="font-size:12px;color:var(--muted);">Ready</span></h2>
+      <div class="reg-box">
+        <div style="font-size:12px;color:var(--muted);">暫存器 regA</div>
+        <div class="reg-val" id="regA">-</div>
+      </div>
+      <div class="step-list">
+        <button class="step-btn next" id="a0" onclick="execStep('A')"><span>1. LOAD regA ← counter</span><span id="a0s">待執行</span></button>
+        <button class="step-btn" id="a1" onclick="execStep('A')"><span>2. ADD regA ← regA + 1</span><span id="a1s"></span></button>
+        <button class="step-btn" id="a2" onclick="execStep('A')"><span>3. STORE counter ← regA</span><span id="a2s"></span></button>
+      </div>
+    </div>
+
+    <div class="card" style="text-align:center;">
+      <h2 style="justify-content:center;">共享記憶體 (Shared)</h2>
+      <div class="reg-box">
+        <div style="font-size:12px;color:var(--muted);">shared counter</div>
+        <div class="shared-val" id="counterVal">0</div>
+      </div>
+      <div id="lockDisplay" class="lock-badge lock-free">Mutex 狀態：未啟用</div>
+      <div class="wait-q">Waiting Queue：<strong id="waitQueue">空</strong></div>
+    </div>
+
+    <div class="card">
+      <h2>Thread B <span id="stateB" style="font-size:12px;color:var(--muted);">Ready</span></h2>
+      <div class="reg-box">
+        <div style="font-size:12px;color:var(--muted);">暫存器 regB</div>
+        <div class="reg-val" id="regB">-</div>
+      </div>
+      <div class="step-list">
+        <button class="step-btn next" id="b0" onclick="execStep('B')"><span>1. LOAD regB ← counter</span><span id="b0s">待執行</span></button>
+        <button class="step-btn" id="b1" onclick="execStep('B')"><span>2. ADD regB ← regB + 1</span><span id="b1s"></span></button>
+        <button class="step-btn" id="b2" onclick="execStep('B')"><span>3. STORE counter ← regB</span><span id="b2s"></span></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>執行紀錄（Execution Trace）</h2>
+    <div class="log-box" id="logBox">系統已就緒，counter 初值 = 0。</div>
+  </div>
+</div>
+
+<script>
+let useMutex = false;
+let counter = 0;
+let lockHolder = null;
+let waiting = [];
+let threads = {
+  A: { step: 0, reg: null },
+  B: { step: 0, reg: null }
+};
+
+function setMode(mutex) {
+  useMutex = mutex;
+  document.getElementById('btnNoLock').classList.toggle('active', !mutex);
+  document.getElementById('btnMutex').classList.toggle('active', mutex);
+  resetSim();
+}
+
+function log(msg, cls = '') {
+  const box = document.getElementById('logBox');
+  const line = document.createElement('div');
+  if (cls) line.className = cls;
+  line.textContent = msg;
+  box.appendChild(line);
+  box.scrollTop = box.scrollHeight;
+}
+
+function updateUI() {
+  document.getElementById('counterVal').textContent = counter;
+  document.getElementById('regA').textContent = threads.A.reg === null ? '-' : threads.A.reg;
+  document.getElementById('regB').textContent = threads.B.reg === null ? '-' : threads.B.reg;
+
+  const lockEl = document.getElementById('lockDisplay');
+  if (!useMutex) {
+    lockEl.className = 'lock-badge lock-free';
+    lockEl.textContent = 'Mutex 狀態：未啟用（無鎖模式）';
+  } else if (lockHolder) {
+    lockEl.className = 'lock-badge lock-held';
+    lockEl.textContent = `🔒 Mutex 持有者：Thread ${lockHolder}`;
+  } else {
+    lockEl.className = 'lock-badge lock-free';
+    lockEl.textContent = '🔓 Mutex 狀態：Available（可取得）';
+  }
+  document.getElementById('waitQueue').textContent = waiting.length ? waiting.map(t => 'Thread ' + t).join(', ') : '空';
+
+  ['A', 'B'].forEach(id => {
+    const p = id.toLowerCase();
+    const st = threads[id].step;
+    document.getElementById('state' + id).textContent =
+      st >= 3 ? 'Done' : (waiting.includes(id) ? 'Waiting (Blocked)' : (lockHolder === id ? 'In Critical Section' : 'Ready'));
+    for (let i = 0; i < 3; i++) {
+      const btn = document.getElementById(`${p}${i}`);
+      const span = document.getElementById(`${p}${i}s`);
+      btn.classList.toggle('next', i === st);
+      btn.disabled = (i !== st) || st >= 3;
+      span.textContent = i < st ? '✓ 完成' : (i === st ? '待執行' : '');
+    }
+  });
+
+  const banner = document.getElementById('statusBanner');
+  if (threads.A.step === 3 && threads.B.step === 3) {
+    if (counter < 2) {
+      banner.className = 'status-banner banner-lost';
+      banner.textContent = `⚠ 發生 Lost Update！預期結果為 2，實際 counter = ${counter}。`;
+    } else {
+      banner.className = 'status-banner banner-ok';
+      banner.textContent = `✅ 同步正確！兩個 Thread 皆完成更新，counter = ${counter}。`;
+    }
+  } else {
+    banner.className = 'status-banner';
+  }
+}
+
+function execStep(id) {
+  const t = threads[id];
+  if (t.step >= 3) return;
+
+  if (useMutex && t.step === 0) {
+    if (lockHolder && lockHolder !== id) {
+      if (!waiting.includes(id)) waiting.push(id);
+      log(`[BLOCKED] Thread ${id} 嘗試取得 Mutex 失敗，目前由 Thread ${lockHolder} 持有，進入 Waiting Queue。`, 'log-warn');
+      updateUI();
+      return;
+    }
+    lockHolder = id;
+    waiting = waiting.filter(x => x !== id);
+    log(`[LOCK] Thread ${id} 取得 Mutex，進入 Critical Section。`, 'log-ok');
+  }
+
+  if (t.step === 0) {
+    t.reg = counter;
+    log(`Thread ${id}: LOAD  reg${id} ← counter (${counter})`);
+  } else if (t.step === 1) {
+    t.reg += 1;
+    log(`Thread ${id}: ADD   reg${id} ← ${t.reg - 1} + 1 = ${t.reg}`);
+  } else if (t.step === 2) {
+    counter = t.reg;
+    log(`Thread ${id}: STORE counter ← reg${id} (${counter})`);
+    if (useMutex && lockHolder === id) {
+      log(`[UNLOCK] Thread ${id} 釋放 Mutex。`, 'log-ok');
+      lockHolder = null;
+      if (waiting.length) {
+        const woken = waiting.shift();
+        log(`[WAKE] 喚醒 Waiting Queue 中的 Thread ${woken}！`, 'log-ok');
+      }
+    }
+  }
+  t.step += 1;
+  updateUI();
+}
+
+function resetSim() {
+  counter = 0; lockHolder = null; waiting = [];
+  threads = { A: { step: 0, reg: null }, B: { step: 0, reg: null } };
+  document.getElementById('logBox').innerHTML = `系統已重置（${useMutex ? 'Mutex 模式' : '無鎖模式'}），counter 初值 = 0。`;
+  updateUI();
+}
+
+function runSequence(seq) {
+  seq.forEach((id, i) => setTimeout(() => execStep(id), (i + 1) * 420));
+}
+function demoLostUpdate() {
+  setMode(false);
+  runSequence(['A', 'B', 'A', 'B', 'A', 'B']);
+}
+function demoMutexSafe() {
+  setMode(true);
+  runSequence(['A', 'B', 'A', 'A', 'B', 'B', 'B']);
+}
+
+updateUI();
+</script>
+</body>
+</html>
