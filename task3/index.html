@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Task 3 | Page Replacement 模擬器</title>
+  <style>
+    :root {
+      --bg: #f8f6f2; --card: #fff; --text: #1f2937; --muted: #6b7280;
+      --border: #e5e2dc; --primary: #7c3aed; --hit: #059669; --fault: #dc2626;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif; background: var(--bg); color: var(--text); padding: 24px; }
+    .container { max-width: 1120px; margin: 0 auto; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; }
+    .back { text-decoration: none; color: var(--muted); font-weight: 600; font-size: 14px; }
+    h1 { font-size: 28px; margin-bottom: 6px; }
+    .desc { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin-bottom: 20px; }
+    .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 14px; }
+    .form-row { display: flex; flex-wrap: wrap; gap: 14px; align-items: end; margin-bottom: 14px; }
+    .field { display: flex; flex-direction: column; gap: 6px; }
+    .field label { font-size: 13px; font-weight: 600; }
+    .field input { padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; font-size: 14px; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .tab { padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); background: #f9fafb; cursor: pointer; font-weight: 600; font-size: 13px; }
+    .tab.active { background: #ede9fe; border-color: var(--primary); color: #5b21b6; }
+    button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: #fff; cursor: pointer; font-weight: 600; font-size: 13px; }
+    button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+    @media (max-width: 600px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+    .stat { background: #faf9f6; border: 1px solid var(--border); border-radius: 10px; padding: 12px; text-align: center; }
+    .stat .val { font-size: 22px; font-weight: 800; }
+    .stat .lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .matrix-wrap { overflow-x: auto; }
+    table.matrix { width: 100%; border-collapse: collapse; font-size: 13px; text-align: center; }
+    table.matrix th, table.matrix td { border: 1px solid var(--border); padding: 8px 6px; min-width: 44px; }
+    table.matrix th { background: #f9fafb; }
+    .hit-cell { background: #d1fae5; color: #065f46; font-weight: 700; }
+    .fault-cell { background: #fee2e2; color: #991b1b; font-weight: 700; }
+    .reason-box { margin-top: 12px; padding: 12px 14px; background: #faf9f6; border: 1px solid var(--border); border-radius: 10px; font-size: 13px; line-height: 1.6; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="topbar">
+    <a class="back" href="../index.html">← 返回首頁</a>
+    <span style="font-size:12px;color:var(--muted);font-weight:700;">TASK 03 · PAGE REPLACEMENT</span>
+  </div>
+  <h1>頁面置換模擬器</h1>
+  <p class="desc">觀察有限 Frame 下 FIFO、LRU 與 Clock 演算法的頁面置換過程，並附上每次置換原因提示。</p>
+
+  <div class="panel">
+    <h2>輸入參數設定</h2>
+    <div class="tabs" id="algoTabs">
+      <button class="tab active" data-algo="FIFO">FIFO</button>
+      <button class="tab" data-algo="LRU">LRU</button>
+      <button class="tab" data-algo="CLOCK">Clock (加分)</button>
+    </div>
+    <div class="form-row">
+      <div class="field" style="flex:1;min-width:260px;">
+        <label for="refInput">Reference String（以空格或逗號分隔）</label>
+        <input id="refInput" type="text" value="1 2 3 4 1 2 5 1 2 3 4 5" />
+      </div>
+      <div class="field">
+        <label for="frameInput">Frame 數量</label>
+        <input id="frameInput" type="number" min="1" max="8" value="3" style="width:90px;" />
+      </div>
+      <button class="primary" onclick="runSim()">執行模擬</button>
+      <button onclick="compareAlgos()">比較 FIFO / LRU / Clock</button>
+    </div>
+    <div style="display:flex;gap:8px;flex-wrap:wrap;">
+      <button onclick="loadCase(1)">案例 1：FIFO 與 LRU 不同</button>
+      <button onclick="loadCase(2)">案例 2：Belady 經典序列</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>模擬結果（<span id="algoLabel">FIFO</span>）</h2>
+    <div class="stats">
+      <div class="stat"><div class="val" id="totalAccess">0</div><div class="lbl">總存取次數</div></div>
+      <div class="stat"><div class="val" style="color:var(--hit);" id="hitCount">0</div><div class="lbl">Page Hit 次數</div></div>
+      <div class="stat"><div class="val" style="color:var(--fault);" id="faultCount">0</div><div class="lbl">Page Fault 次數</div></div>
+      <div class="stat"><div class="val" id="faultRate">0%</div><div class="lbl">Page Fault Rate</div></div>
+    </div>
+
+    <div class="matrix-wrap">
+      <table class="matrix" id="matrixTable"></table>
+    </div>
+    <div class="reason-box" id="reasonBox">點擊上方任意欄位，查看該步驟的置換原因提示。</div>
+  </div>
+
+  <div class="panel" id="comparePanel" style="display:none;">
+    <h2>演算法比較結果</h2>
+    <table class="matrix">
+      <thead><tr><th>演算法</th><th>Page Hit</th><th>Page Fault</th><th>Fault Rate</th></tr></thead>
+      <tbody id="compareBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+let selectedAlgo = 'FIFO';
+let lastSteps = [];
+
+document.querySelectorAll('#algoTabs .tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#algoTabs .tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    selectedAlgo = btn.dataset.algo;
+    runSim();
+  });
+});
+
+function parseRef() {
+  return document.getElementById('refInput').value.split(/[\s,]+/).filter(Boolean);
+}
+
+function loadCase(n) {
+  if (n === 1) {
+    document.getElementById('refInput').value = '7 0 1 2 0 3 0 4 2 3 0 3 2';
+    document.getElementById('frameInput').value = 3;
+  } else {
+    document.getElementById('refInput').value = '1 2 3 4 1 2 5 1 2 3 4 5';
+    document.getElementById('frameInput').value = 3;
+  }
+  runSim();
+  compareAlgos();
+}
+
+function simulate(algo, refs, frameCount) {
+  const frames = Array(frameCount).fill(null);
+  const useBit = Array(frameCount).fill(0);
+  const fifoQueue = [];
+  const lastUsed = new Map();
+  let pointer = 0, hits = 0, faults = 0;
+  const steps = [];
+
+  refs.forEach((page, i) => {
+    const idx = frames.indexOf(page);
+    let isHit = false, reason = '';
+    if (idx !== -1) {
+      isHit = true; hits++;
+      useBit[idx] = 1;
+      lastUsed.set(page, i);
+      reason = `第 ${i + 1} 步存取頁面 ${page}：已在 Frame ${idx + 1} 中 → Page Hit。`;
+    } else {
+      faults++;
+      const emptyIdx = frames.indexOf(null);
+      if (emptyIdx !== -1) {
+        frames[emptyIdx] = page;
+        useBit[emptyIdx] = 1;
+        fifoQueue.push(page);
+        lastUsed.set(page, i);
+        reason = `第 ${i + 1} 步存取頁面 ${page}：尚有空 Frame ${emptyIdx + 1} → 直接載入（Page Fault）。`;
+      } else {
+        let victimIdx = 0, victimPage = '';
+        if (algo === 'FIFO') {
+          victimPage = fifoQueue.shift();
+          victimIdx = frames.indexOf(victimPage);
+          fifoQueue.push(page);
+          reason = `第 ${i + 1} 步存取頁面 ${page}：FIFO 淘汰最早載入的頁面 ${victimPage}（Frame ${victimIdx + 1}）。`;
+        } else if (algo === 'LRU') {
+          let oldest = Infinity;
+          frames.forEach((p, fi) => {
+            if (lastUsed.get(p) < oldest) { oldest = lastUsed.get(p); victimIdx = fi; victimPage = p; }
+          });
+          reason = `第 ${i + 1} 步存取頁面 ${page}：LRU 淘汰最久未使用的頁面 ${victimPage}（Frame ${victimIdx + 1}，上次使用於第 ${oldest + 1} 步）。`;
+        } else if (algo === 'CLOCK') {
+          while (useBit[pointer] === 1) {
+            useBit[pointer] = 0;
+            pointer = (pointer + 1) % frameCount;
+          }
+          victimIdx = pointer;
+          victimPage = frames[victimIdx];
+          useBit[victimIdx] = 1;
+          pointer = (pointer + 1) % frameCount;
+          reason = `第 ${i + 1} 步存取頁面 ${page}：Clock 指針找到 use bit = 0 的頁面 ${victimPage}（Frame ${victimIdx + 1}）並置換。`;
+        }
+        frames[victimIdx] = page;
+        lastUsed.set(page, i);
+      }
+    }
+    steps.push({ page, frames: [...frames], isHit, reason });
+  });
+
+  return { algo, steps, hits, faults, rate: refs.length ? (faults / refs.length) * 100 : 0 };
+}
+
+function runSim() {
+  const refs = parseRef();
+  const fc = Math.max(1, Math.min(8, parseInt(document.getElementById('frameInput').value) || 3));
+  const res = simulate(selectedAlgo, refs, fc);
+  lastSteps = res.steps;
+
+  document.getElementById('algoLabel').textContent = selectedAlgo;
+  document.getElementById('totalAccess').textContent = refs.length;
+  document.getElementById('hitCount').textContent = res.hits;
+  document.getElementById('faultCount').textContent = res.faults;
+  document.getElementById('faultRate').textContent = res.rate.toFixed(1) + '%';
+
+  let html = `<thead><tr><th>步驟</th>${res.steps.map((s, i) => `<th style="cursor:pointer" onclick="showReason(${i})">${s.page}</th>`).join('')}</tr></thead><tbody>`;
+  for (let f = 0; f < fc; f++) {
+    html += `<tr><th>Frame ${f + 1}</th>${res.steps.map((s, i) => `<td style="cursor:pointer" onclick="showReason(${i})">${s.frames[f] ?? '-'}</td>`).join('')}</tr>`;
+  }
+  html += `<tr><th>結果</th>${res.steps.map((s, i) => `<td class="${s.isHit ? 'hit-cell' : 'fault-cell'}" style="cursor:pointer" onclick="showReason(${i})">${s.isHit ? 'Hit' : 'Fault'}</td>`).join('')}</tr></tbody>`;
+  document.getElementById('matrixTable').innerHTML = html;
+  if (res.steps.length) showReason(res.steps.length - 1);
+}
+
+function showReason(i) {
+  if (!lastSteps[i]) return;
+  document.getElementById('reasonBox').innerHTML = `<strong>步驟解析：</strong> ${lastSteps[i].reason}`;
+}
+
+function compareAlgos() {
+  const refs = parseRef();
+  const fc = Math.max(1, Math.min(8, parseInt(document.getElementById('frameInput').value) || 3));
+  const results = ['FIFO', 'LRU', 'CLOCK'].map(a => simulate(a, refs, fc));
+  const minFault = Math.min(...results.map(r => r.faults));
+  document.getElementById('comparePanel').style.display = 'block';
+  document.getElementById('compareBody').innerHTML = results.map(r => `
+    <tr style="${r.faults === minFault ? 'background:#ecfdf5;font-weight:700;color:#065f46;' : ''}">
+      <td>${r.algo} ${r.faults === minFault ? '★ 最佳' : ''}</td>
+      <td>${r.hits}</td>
+      <td>${r.faults}</td>
+      <td>${r.rate.toFixed(1)}%</td>
+    </tr>
+  `).join('');
+}
+
+runSim();
+</script>
+</body>
+</html>
