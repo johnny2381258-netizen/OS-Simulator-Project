@@ -1,1 +1,362 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Task 1 | CPU Scheduling 模擬器</title>
+  <style>
+    :root {
+      --bg: #f8f6f2; --card: #fff; --text: #1f2937; --muted: #6b7280;
+      --border: #e5e2dc; --primary: #d97706; --primary-dark: #b45309;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", sans-serif; background: var(--bg); color: var(--text); padding: 24px; }
+    .container { max-width: 1120px; margin: 0 auto; }
+    .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; flex-wrap: wrap; gap: 12px; }
+    .back { text-decoration: none; color: var(--muted); font-weight: 600; font-size: 14px; }
+    .back:hover { color: var(--text); }
+    h1 { font-size: 28px; margin-bottom: 6px; }
+    .desc { color: var(--muted); font-size: 14px; margin-bottom: 20px; }
+    .layout { display: grid; grid-template-columns: 380px 1fr; gap: 20px; align-items: start; }
+    @media (max-width: 900px) { .layout { grid-template-columns: 1fr; } }
+    .panel { background: var(--card); border: 1px solid var(--border); border-radius: 14px; padding: 20px; margin-bottom: 20px; }
+    .panel h2 { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 14px; }
+    .tabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+    .tab { padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); background: #f9fafb; cursor: pointer; font-weight: 600; font-size: 13px; }
+    .tab.active { background: #fef3c7; border-color: var(--primary); color: var(--primary-dark); }
+    .quantum-row { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; font-size: 14px; }
+    .quantum-row input { width: 70px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { padding: 8px 6px; text-align: center; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    td input { width: 58px; padding: 5px; border: 1px solid var(--border); border-radius: 6px; text-align: center; }
+    .btn-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+    button { padding: 8px 14px; border-radius: 8px; border: 1px solid var(--border); background: #fff; cursor: pointer; font-weight: 600; font-size: 13px; }
+    button:hover { background: #f3f4f6; }
+    button.primary { background: var(--primary); color: #fff; border-color: var(--primary); }
+    button.primary:hover { background: var(--primary-dark); }
+    .btn-del { padding: 4px 8px; color: #dc2626; border-color: #fecaca; }
+    .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 18px; }
+    @media (max-width: 600px) { .stats { grid-template-columns: repeat(2, 1fr); } }
+    .stat { background: #faf9f6; border: 1px solid var(--border); border-radius: 10px; padding: 12px; text-align: center; }
+    .stat .val { font-size: 22px; font-weight: 800; color: var(--text); }
+    .stat .lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .gantt-wrap { overflow-x: auto; padding: 12px 0; }
+    .gantt { display: flex; min-height: 54px; align-items: stretch; border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
+    .g-block { display: flex; flex-direction: column; justify-content: center; align-items: center; color: #fff; font-weight: 700; font-size: 13px; min-width: 36px; position: relative; border-right: 1px solid rgba(255,255,255,0.4); transition: opacity 0.3s; }
+    .g-block.idle { background: #cbd5e1; color: #334155; }
+    .g-time { display: flex; font-size: 11px; color: var(--muted); margin-top: 6px; }
+    .g-time span { min-width: 36px; text-align: left; }
+    .preset-row { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+    .badge-hint { font-size: 12px; color: var(--muted); margin-top: 8px; }
+    .queue-box { display: flex; gap: 8px; flex-wrap: wrap; min-height: 36px; align-items: center; padding: 8px 12px; background: #faf9f6; border: 1px dashed var(--border); border-radius: 8px; margin-bottom: 14px; font-size: 13px; }
+    .q-pill { padding: 3px 10px; border-radius: 999px; color: #fff; font-weight: 700; font-size: 12px; }
+    .highlight-best { background: #ecfdf5; font-weight: 700; color: #047857; }
+  </style>
+</head>
+<body>
+<div class="container">
+  <div class="topbar">
+    <a class="back" href="../index.html">← 返回首頁</a>
+    <span style="font-size:12px;color:var(--muted);font-weight:700;">TASK 01 · CPU SCHEDULING</span>
+  </div>
+  <h1>CPU 排程模擬器</h1>
+  <p class="desc">支援 FCFS、SJF（非搶先）與 Round Robin，並提供甘特圖視覺化與多演算法效能比較。</p>
 
+  <div class="layout">
+    <div>
+      <div class="panel">
+        <h2>演算法與參數設定</h2>
+        <div class="tabs" id="algoTabs">
+          <button class="tab active" data-algo="FCFS">FCFS</button>
+          <button class="tab" data-algo="SJF">SJF (非搶先)</button>
+          <button class="tab" data-algo="RR">Round Robin</button>
+        </div>
+        <div class="quantum-row" id="quantumRow" style="display:none;">
+          <label for="quantumInput"><strong>Time Quantum (q)：</strong></label>
+          <input type="number" id="quantumInput" min="1" value="2" />
+        </div>
+        <table id="inputTable">
+          <thead>
+            <tr><th>PID</th><th>Arrival</th><th>Burst</th><th>操作</th></tr>
+          </thead>
+          <tbody></tbody>
+        </table>
+        <div class="btn-row">
+          <button onclick="addProcess()">+ 新增行程</button>
+          <button onclick="addRandom()">隨機產生</button>
+          <button class="primary" onclick="runSimulation(true)">執行模擬</button>
+          <button onclick="compareAll()">比較全部演算法</button>
+        </div>
+        <div class="preset-row">
+          <button onclick="loadPreset(1)">載入測試組 1</button>
+          <button onclick="loadPreset(2)">載入測試組 2</button>
+        </div>
+        <div class="badge-hint">提示：點擊「比較全部演算法」可自動標示平均等待時間最低者。</div>
+      </div>
+    </div>
+
+    <div>
+      <div class="panel">
+        <h2>模擬結果（<span id="currentAlgoLabel">FCFS</span>）</h2>
+        <div class="stats">
+          <div class="stat"><div class="val" id="avgWT">0</div><div class="lbl">平均 Waiting Time</div></div>
+          <div class="stat"><div class="val" id="avgTAT">0</div><div class="lbl">平均 Turnaround</div></div>
+          <div class="stat"><div class="val" id="avgRT">0</div><div class="lbl">平均 Response</div></div>
+          <div class="stat"><div class="val" id="cpuUtil">0%</div><div class="lbl">CPU 使用率</div></div>
+        </div>
+
+        <h2 style="margin-top:8px;">行程執行順序（Ready Queue 摘要）</h2>
+        <div class="queue-box" id="readyQueueView">尚未執行模擬</div>
+
+        <h2>Gantt Chart 甘特圖</h2>
+        <div class="gantt-wrap">
+          <div class="gantt" id="ganttChart"></div>
+          <div class="g-time" id="ganttTime"></div>
+        </div>
+
+        <h2 style="margin-top:16px;">各行程詳細數據</h2>
+        <table>
+          <thead>
+            <tr><th>PID</th><th>AT</th><th>BT</th><th>CT (完成)</th><th>TAT (周轉)</th><th>WT (等待)</th><th>RT (回應)</th></tr>
+          </thead>
+          <tbody id="resultBody"></tbody>
+        </table>
+      </div>
+
+      <div class="panel" id="comparePanel" style="display:none;">
+        <h2>演算法比較結果</h2>
+        <table>
+          <thead>
+            <tr><th>演算法</th><th>平均 Waiting Time</th><th>平均 Turnaround Time</th><th>平均 Response Time</th><th>CPU 使用率</th></tr>
+          </thead>
+          <tbody id="compareBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const COLORS = ['#d97706','#0d9488','#7c3aed','#2563eb','#dc2626','#059669','#db2777','#4f46e5'];
+let selectedAlgo = 'FCFS';
+let processes = [
+  { pid: 'P1', at: 0, bt: 5 },
+  { pid: 'P2', at: 1, bt: 3 },
+  { pid: 'P3', at: 2, bt: 8 },
+  { pid: 'P4', at: 3, bt: 2 }
+];
+
+document.querySelectorAll('#algoTabs .tab').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('#algoTabs .tab').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    selectedAlgo = btn.dataset.algo;
+    document.getElementById('quantumRow').style.display = selectedAlgo === 'RR' ? 'flex' : 'none';
+    runSimulation(false);
+  });
+});
+
+function renderInputTable() {
+  const tbody = document.querySelector('#inputTable tbody');
+  tbody.innerHTML = '';
+  processes.forEach((p, idx) => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+      <td><input type="text" value="${p.pid}" onchange="processes[${idx}].pid=this.value" /></td>
+      <td><input type="number" min="0" value="${p.at}" onchange="processes[${idx}].at=Math.max(0,parseInt(this.value)||0)" /></td>
+      <td><input type="number" min="1" value="${p.bt}" onchange="processes[${idx}].bt=Math.max(1,parseInt(this.value)||1)" /></td>
+      <td><button class="btn-del" onclick="removeProcess(${idx})">✕</button></td>
+    `;
+    tbody.appendChild(tr);
+  });
+}
+
+function addProcess() {
+  processes.push({ pid: 'P' + (processes.length + 1), at: processes.length, bt: Math.floor(Math.random() * 6) + 2 });
+  renderInputTable();
+}
+function removeProcess(idx) {
+  if (processes.length <= 1) return;
+  processes.splice(idx, 1);
+  renderInputTable();
+}
+function addRandom() {
+  processes = Array.from({ length: 4 }, (_, i) => ({
+    pid: 'P' + (i + 1),
+    at: Math.floor(Math.random() * 5),
+    bt: Math.floor(Math.random() * 8) + 1
+  }));
+  renderInputTable();
+  runSimulation(true);
+}
+function loadPreset(n) {
+  if (n === 1) {
+    processes = [
+      { pid: 'P1', at: 0, bt: 5 },
+      { pid: 'P2', at: 1, bt: 3 },
+      { pid: 'P3', at: 2, bt: 8 },
+      { pid: 'P4', at: 3, bt: 2 }
+    ];
+    document.getElementById('quantumInput').value = 2;
+  } else {
+    processes = [
+      { pid: 'P1', at: 0, bt: 8 },
+      { pid: 'P2', at: 1, bt: 1 },
+      { pid: 'P3', at: 2, bt: 2 },
+      { pid: 'P4', at: 3, bt: 1 }
+    ];
+    document.getElementById('quantumInput').value = 2;
+  }
+  renderInputTable();
+  runSimulation(true);
+  compareAll();
+}
+
+function computeSchedule(algo, list, quantum = 2) {
+  const procs = list.map((p, i) => ({ ...p, color: COLORS[i % COLORS.length], rem: p.bt, ct: 0, tat: 0, wt: 0, rt: -1 }));
+  const timeline = [];
+  let time = 0, completed = 0;
+
+  if (algo === 'FCFS') {
+    const sorted = [...procs].sort((a, b) => a.at - b.at);
+    for (const p of sorted) {
+      if (time < p.at) {
+        timeline.push({ pid: 'IDLE', start: time, end: p.at, idle: true });
+        time = p.at;
+      }
+      p.rt = time - p.at;
+      timeline.push({ pid: p.pid, start: time, end: time + p.bt, color: p.color });
+      time += p.bt;
+      p.ct = time; p.tat = p.ct - p.at; p.wt = p.tat - p.bt;
+    }
+  } else if (algo === 'SJF') {
+    const done = new Set();
+    while (completed < procs.length) {
+      const ready = procs.filter(p => !done.has(p.pid) && p.at <= time);
+      if (ready.length === 0) {
+        const nextAt = Math.min(...procs.filter(p => !done.has(p.pid)).map(p => p.at));
+        timeline.push({ pid: 'IDLE', start: time, end: nextAt, idle: true });
+        time = nextAt;
+        continue;
+      }
+      ready.sort((a, b) => a.bt - b.bt || a.at - b.at);
+      const p = ready[0];
+      p.rt = time - p.at;
+      timeline.push({ pid: p.pid, start: time, end: time + p.bt, color: p.color });
+      time += p.bt;
+      p.ct = time; p.tat = p.ct - p.at; p.wt = p.tat - p.bt;
+      done.add(p.pid); completed++;
+    }
+  } else if (algo === 'RR') {
+    const q = Math.max(1, quantum);
+    const queue = [];
+    const added = new Set();
+    const sorted = [...procs].sort((a, b) => a.at - b.at);
+    while (completed < procs.length) {
+      sorted.forEach(p => { if (!added.has(p.pid) && p.at <= time) { queue.push(p); added.add(p.pid); } });
+      if (queue.length === 0) {
+        const nextP = sorted.find(p => !added.has(p.pid));
+        timeline.push({ pid: 'IDLE', start: time, end: nextP.at, idle: true });
+        time = nextP.at;
+        continue;
+      }
+      const p = queue.shift();
+      if (p.rt === -1) p.rt = time - p.at;
+      const run = Math.min(q, p.rem);
+      timeline.push({ pid: p.pid, start: time, end: time + run, color: p.color });
+      time += run;
+      p.rem -= run;
+      sorted.forEach(other => { if (!added.has(other.pid) && other.at <= time) { queue.push(other); added.add(other.pid); } });
+      if (p.rem > 0) queue.push(p);
+      else { p.ct = time; p.tat = p.ct - p.at; p.wt = p.tat - p.bt; completed++; }
+    }
+  }
+
+  const totalBurst = procs.reduce((s, p) => s + p.bt, 0);
+  const totalTime = timeline.length ? timeline[timeline.length - 1].end : 0;
+  return {
+    algo,
+    procs,
+    timeline,
+    avgWT: procs.reduce((s, p) => s + p.wt, 0) / procs.length,
+    avgTAT: procs.reduce((s, p) => s + p.tat, 0) / procs.length,
+    avgRT: procs.reduce((s, p) => s + p.rt, 0) / procs.length,
+    cpuUtil: totalTime ? (totalBurst / totalTime) * 100 : 0
+  };
+}
+
+function runSimulation(animate = false) {
+  const q = parseInt(document.getElementById('quantumInput').value) || 2;
+  const res = computeSchedule(selectedAlgo, processes, q);
+  document.getElementById('currentAlgoLabel').textContent = selectedAlgo === 'RR' ? `RR (q=${q})` : selectedAlgo;
+  document.getElementById('avgWT').textContent = res.avgWT.toFixed(2);
+  document.getElementById('avgTAT').textContent = res.avgTAT.toFixed(2);
+  document.getElementById('avgRT').textContent = res.avgRT.toFixed(2);
+  document.getElementById('cpuUtil').textContent = res.cpuUtil.toFixed(1) + '%';
+
+  const rq = document.getElementById('readyQueueView');
+  rq.innerHTML = res.timeline.map(b =>
+    b.idle ? `<span class="q-pill" style="background:#cbd5e1;color:#334155">IDLE</span>`
+           : `<span class="q-pill" style="background:${b.color}">${b.pid} (${b.end - b.start})</span>`
+  ).join(' → ');
+
+  const gantt = document.getElementById('ganttChart');
+  const gTime = document.getElementById('ganttTime');
+  gantt.innerHTML = ''; gTime.innerHTML = '';
+  const total = res.timeline[res.timeline.length - 1].end || 1;
+  res.timeline.forEach((b, i) => {
+    const dur = b.end - b.start;
+    const pct = Math.max((dur / total) * 100, 8);
+    const block = document.createElement('div');
+    block.className = 'g-block' + (b.idle ? ' idle' : '');
+    block.style.flex = `${dur} 0 ${pct}%`;
+    if (!b.idle) block.style.background = b.color;
+    block.textContent = b.pid;
+    if (animate) {
+      block.style.opacity = '0';
+      setTimeout(() => block.style.opacity = '1', i * 160);
+    }
+    gantt.appendChild(block);
+
+    const t = document.createElement('span');
+    t.style.flex = `${dur} 0 ${pct}%`;
+    t.textContent = b.start;
+    gTime.appendChild(t);
+  });
+  const endT = document.createElement('span');
+  endT.style.minWidth = '20px';
+  endT.textContent = total;
+  gTime.appendChild(endT);
+
+  const tbody = document.getElementById('resultBody');
+  tbody.innerHTML = res.procs.map(p =>
+    `<tr><td><strong>${p.pid}</strong></td><td>${p.at}</td><td>${p.bt}</td><td>${p.ct}</td><td>${p.tat}</td><td>${p.wt}</td><td>${p.rt}</td></tr>`
+  ).join('');
+}
+
+function compareAll() {
+  const q = parseInt(document.getElementById('quantumInput').value) || 2;
+  const results = [
+    computeSchedule('FCFS', processes, q),
+    computeSchedule('SJF', processes, q),
+    computeSchedule('RR', processes, q)
+  ];
+  const minWT = Math.min(...results.map(r => r.avgWT));
+  document.getElementById('comparePanel').style.display = 'block';
+  document.getElementById('compareBody').innerHTML = results.map(r => `
+    <tr class="${r.avgWT === minWT ? 'highlight-best' : ''}">
+      <td>${r.algo === 'RR' ? `RR (q=${q})` : r.algo} ${r.avgWT === minWT ? '★ 最佳' : ''}</td>
+      <td>${r.avgWT.toFixed(2)}</td>
+      <td>${r.avgTAT.toFixed(2)}</td>
+      <td>${r.avgRT.toFixed(2)}</td>
+      <td>${r.cpuUtil.toFixed(1)}%</td>
+    </tr>
+  `).join('');
+}
+
+renderInputTable();
+runSimulation(false);
+</script>
+</body>
+</html>
